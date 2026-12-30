@@ -11,15 +11,23 @@ It is based on [BlinkMoreFree](https://github.com/oxremy/BlinkMore) by oxremy.
 
 ## Install
 
-Build it on your Mac with the Xcode command line tools (Xcode itself is not needed):
+You need a Mac with Apple silicon.
+
+1. Download the disk image from the [latest release](https://github.com/AlbertoFabbri93/Stonegaze/releases/latest) and open it.
+2. Drag Stonegaze to the Applications folder.
+3. Open Stonegaze. macOS will block it the first time, because the app is not notarized by Apple.
+4. Go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**.
+5. Allow camera access when asked.
+
+### Build it yourself
+
+You need the Xcode command line tools, but not Xcode itself:
 
 ```bash
 xcode-select --install   # only if the tools are missing
 ./build.sh
 open build/Stonegaze.app
 ```
-
-Successful runs of the [Build workflow](https://github.com/AlbertoFabbri93/Stonegaze/actions/workflows/build.yml) also have a `Stonegaze.zip` to download, for Apple silicon Macs. It is not signed with an Apple developer certificate, so macOS may block it until you allow it in System Settings.
 
 ## Menu bar icon
 
