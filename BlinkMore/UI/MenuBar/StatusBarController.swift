@@ -310,11 +310,7 @@ class StatusBarController {
     }
     
     private func addPreferencesToMenu() {
-        // Add section header for features (moved to top)
-        let featuresHeader = createSectionHeader("Features")
-        menu.addItem(featuresHeader)
-        
-        // Add Eye Tracking toggle as a separate menu item (moved to top)
+        // Add Eye Tracking toggle as the first menu item
         let eyeTrackingItem = NSMenuItem(title: "Enable Eye Tracking", action: #selector(toggleEyeTracking(_:)), keyEquivalent: "")
         eyeTrackingItem.state = preferencesService.eyeTrackingEnabled ? .on : .off
         eyeTrackingItem.target = self
@@ -448,26 +444,6 @@ class StatusBarController {
         let placeholderItem = NSMenuItem(title: "Enable Eye Tracking to see cameras", action: nil, keyEquivalent: "")
         placeholderItem.isEnabled = false
         cameraSubmenu.addItem(placeholderItem)
-    }
-    
-    // Helper to create section headers using standard system styling
-    private func createSectionHeader(_ title: String) -> NSMenuItem {
-        // Create a section header menu item using the standard system appearance
-        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        
-        // Use system font with standard header styling
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .semibold),
-            .foregroundColor: NSColor.labelColor
-        ]
-        
-        // Create attributed title
-        item.attributedTitle = NSAttributedString(string: title, attributes: attributes)
-        
-        // Disable the item so it can't be selected
-        item.isEnabled = false
-        
-        return item
     }
     
     @objc private func showHowItWorks() {
