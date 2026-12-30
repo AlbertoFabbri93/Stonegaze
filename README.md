@@ -39,8 +39,6 @@ Everything happens on your Mac. No data leaves your device or is kept after you 
 
 ## Credits
 
-The original app was made by [oxremy](https://github.com/oxremy) and AI (Grok/Claude). You can support them by [buying them a coffee](https://www.buymeacoffee.com/oxremy) or getting [BlinkMore](http://oxremy.github.io/BuyBlinkMore/), their paid version, which turns eye tracking on and off based on the app you are using.
-
-Stonegaze is modified by [AlbertoFabbri93](https://github.com/AlbertoFabbri93).
+Stonegaze is created by [AlbertoFabbri93](https://github.com/AlbertoFabbri93).
 
 Released under the [MIT License](LICENSE.md).
