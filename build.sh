@@ -31,7 +31,6 @@ done < <(find "$SRC" -name '*.swift' -print0)
 swiftc -O -j4 -swift-version 5 -parse-as-library \
     -target "$(uname -m)-apple-macos$MIN_MACOS" \
     -module-name BlinkMore \
-    -module-cache-path "$BUILD/ModuleCache" \
     "${SOURCES[@]}" \
     -o "$APP/Contents/MacOS/$APP_NAME"
 
