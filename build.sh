@@ -65,6 +65,9 @@ for icon in OpenEyeIcon ClosedEyeIcon; do
     cp "$ASSETS/$icon.imageset/$icon 1.png" "$APP/Contents/Resources/$icon@2x.png"
 done
 
+# The license requires its text to be included with every copy of the app.
+cp "$ROOT/LICENSE.md" "$APP/Contents/Resources/LICENSE.md"
+
 echo "Signing..."
 # Ad hoc signature: runs on this Mac only, and macOS may ask for camera access
 # again after a rebuild.
