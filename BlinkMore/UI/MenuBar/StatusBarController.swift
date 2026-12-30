@@ -272,15 +272,7 @@ class StatusBarController {
                 if enabled {
                     self?.initializeEyeTracking()
                 } else {
-                    // Cancel any pending fade operations
-                    self?.fadeDelayWorkItem?.cancel()
-                    self?.fadeDelayWorkItem = nil
-                    
-                    // Cancel all eye tracking subscriptions
-                    self?.eyeTrackingCancelBag.removeAll()
-                    
-                    self?.eyeTrackingService?.stopTracking()
-                    self?.eyeTrackingService = nil
+                    self?.stopEyeTracking()
                     
                     // Show that eye tracking is off - only if needed
                     if let button = self?.statusItem.button,
@@ -298,11 +290,15 @@ class StatusBarController {
                 }
             }
             .store(in: &cancelBag)
+        
+        observeScreenState()
     }
     
     deinit {
         // Clean up notification observers
         NotificationCenter.default.removeObserver(self)
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        DistributedNotificationCenter.default().removeObserver(self)
         
         // Clean up cancellables
         cancelBag.removeAll()
@@ -515,13 +511,89 @@ class StatusBarController {
         }
     }
     
+    // MARK: - Pausing While the Screen Is Not in Use
+    
+    private enum PauseReason {
+        case screenAsleep, screenLocked, userSwitched
+    }
+    
+    // Tracking is paused while this has any reasons, but stays enabled in preferences
+    private var pauseReasons = Set<PauseReason>()
+    
+    private static let screenLocked = Notification.Name("com.apple.screenIsLocked")
+    private static let screenUnlocked = Notification.Name("com.apple.screenIsUnlocked")
+    
+    private func observeScreenState() {
+        for name in [NSWorkspace.screensDidSleepNotification, NSWorkspace.screensDidWakeNotification,
+                     NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(
+                self, selector: #selector(screenStateChanged(_:)), name: name, object: nil)
+        }
+        
+        // Deliver immediately, since a menu bar app is almost never the active app
+        for name in [Self.screenLocked, Self.screenUnlocked] {
+            DistributedNotificationCenter.default().addObserver(
+                self, selector: #selector(screenStateChanged(_:)), name: name, object: nil,
+                suspensionBehavior: .deliverImmediately)
+        }
+    }
+    
+    @objc private func screenStateChanged(_ notification: Notification) {
+        let wasPaused = !pauseReasons.isEmpty
+        
+        switch notification.name {
+        case NSWorkspace.screensDidSleepNotification: pauseReasons.insert(.screenAsleep)
+        case NSWorkspace.screensDidWakeNotification: pauseReasons.remove(.screenAsleep)
+        case Self.screenLocked: pauseReasons.insert(.screenLocked)
+        case Self.screenUnlocked: pauseReasons.remove(.screenLocked)
+        case NSWorkspace.sessionDidResignActiveNotification: pauseReasons.insert(.userSwitched)
+        case NSWorkspace.sessionDidBecomeActiveNotification: pauseReasons.remove(.userSwitched)
+        default: return
+        }
+        
+        let isPaused = !pauseReasons.isEmpty
+        guard isPaused != wasPaused, preferencesService.eyeTrackingEnabled else { return }
+        
+        if isPaused {
+            print("Pausing eye tracking: screen not in use")
+            stopEyeTracking()
+            statusItem.button?.image = closedEyeImage
+        } else {
+            print("Resuming eye tracking")
+            initializeEyeTracking()
+        }
+    }
+    
+    private func stopEyeTracking() {
+        // Cancel any pending fade operations
+        fadeDelayWorkItem?.cancel()
+        fadeDelayWorkItem = nil
+        
+        // Cancel all eye tracking subscriptions
+        eyeTrackingCancelBag.removeAll()
+        
+        eyeTrackingService?.stopTracking()
+        eyeTrackingService = nil
+        
+        // Without tracking, no blink can end the fade
+        if fadeService.isFaded {
+            fadeService.removeFade()
+        }
+    }
+    
     private func initializeEyeTracking() {
+        // Wait until the screen is in use again
+        guard pauseReasons.isEmpty else { return }
+        
         // First check if we have camera permission
         PermissionsService.shared.checkCameraAccess { [weak self] granted in
             guard let self = self else { return }
             
             if granted {
                 DispatchQueue.main.async {
+                    // The screen may have been locked, or tracking turned off, in the meantime
+                    guard self.pauseReasons.isEmpty, self.preferencesService.eyeTrackingEnabled else { return }
+                    
                     // Create the eye tracking service
                     self.eyeTrackingService = EyeTrackingService()
                     
