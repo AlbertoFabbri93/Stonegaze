@@ -182,13 +182,38 @@ class StatusBarController {
         return image
     }()
     
+    // Open eye crossed out by a diagonal line, shown while eye tracking is off
+    private let disabledEyeImage: NSImage = {
+        let eye = NSImage(named: "OpenEyeIcon") ?? NSImage()
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
+            eye.draw(in: rect)
+            
+            let line = NSBezierPath()
+            line.move(to: NSPoint(x: 3.25, y: 16))
+            line.line(to: NSPoint(x: 16, y: 2))
+            line.lineCapStyle = .round
+            
+            // Clear a gap around the line so it stands out from the eye
+            NSGraphicsContext.current?.compositingOperation = .destinationOut
+            line.lineWidth = 3.25
+            line.stroke()
+            
+            NSGraphicsContext.current?.compositingOperation = .sourceOver
+            line.lineWidth = 1.5
+            line.stroke()
+            return true
+        }
+        image.isTemplate = true // Allows the icon to adapt to menu bar appearance
+        return image
+    }()
+    
     init() {
         // Create status bar item
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         
-        // Set default icon
+        // Set default icon, used until eye tracking starts
         if let button = statusItem.button {
-            button.image = closedEyeImage
+            button.image = disabledEyeImage
         }
         
         // Create menu
@@ -257,10 +282,10 @@ class StatusBarController {
                     self?.eyeTrackingService?.stopTracking()
                     self?.eyeTrackingService = nil
                     
-                    // Reset icon to closed eye - only if needed
+                    // Show that eye tracking is off - only if needed
                     if let button = self?.statusItem.button,
-                       button.image != self?.closedEyeImage {
-                        button.image = self?.closedEyeImage
+                       button.image != self?.disabledEyeImage {
+                        button.image = self?.disabledEyeImage
                     }
                     
                     // Reset camera menu to placeholder
@@ -543,9 +568,9 @@ class StatusBarController {
                         eyeTrackingItem.state = .off
                     }
                     
-                    // Set closed eye icon
+                    // Show that eye tracking is off
                     if let button = self.statusItem.button {
-                        button.image = self.closedEyeImage
+                        button.image = self.disabledEyeImage
                     }
                 }
             }
