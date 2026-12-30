@@ -1,18 +1,15 @@
 {
   "images" : [
     {
-      "filename" : "OpenEyeIcon.png",
-      "idiom" : "mac",
-      "scale" : "1x"
-    },
-    {
-      "filename" : "OpenEyeIcon 1.png",
-      "idiom" : "mac",
-      "scale" : "2x"
+      "filename" : "OpenEyeIcon.svg",
+      "idiom" : "mac"
     }
   ],
   "info" : {
     "author" : "xcode",
     "version" : 1
+  },
+  "properties" : {
+    "preserves-vector-representation" : true
   }
 }

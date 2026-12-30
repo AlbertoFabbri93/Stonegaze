@@ -53,18 +53,19 @@ fi
 plutil -insert CFBundleIconFile -string AppIcon "$PLIST"
 
 echo "Adding icons..."
-# Compiling the asset catalog needs Xcode, so add the images as plain files.
+# The app icon has to be an .icns file, so render the SVG at each size it needs.
+render_icon() {
+    sips -s format png -z "$1" "$1" "$SRC/AppIcon.svg" --out "$ICONSET/$2" >/dev/null
+}
 for size in 16 32 128 256 512; do
-    cp "$ASSETS/AppIcon.appiconset/icon_$size.png" \
-        "$ICONSET/icon_${size}x${size}.png"
-    cp "$ASSETS/AppIcon.appiconset/icon_$((size * 2)).png" \
-        "$ICONSET/icon_${size}x${size}@2x.png"
+    render_icon "$size" "icon_${size}x${size}.png"
+    render_icon "$((size * 2))" "icon_${size}x${size}@2x.png"
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 rm -rf "$ICONSET"
+# Compiling the asset catalog needs Xcode, so add the menu bar icons as files.
 for icon in OpenEyeIcon ClosedEyeIcon; do
-    cp "$ASSETS/$icon.imageset/$icon.png" "$APP/Contents/Resources/$icon.png"
-    cp "$ASSETS/$icon.imageset/$icon 1.png" "$APP/Contents/Resources/$icon@2x.png"
+    cp "$ASSETS/$icon.imageset/$icon.svg" "$APP/Contents/Resources/"
 done
 
 # The license requires its text to be included with every copy of the app.
