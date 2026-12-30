@@ -29,9 +29,10 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
     // Vision request
     private let faceLandmarksRequest = VNDetectFaceLandmarksRequest()
     
-    // Frame skipping for performance
+    // Frame rate limits for performance
     private var frameCounter = 0
-    private let frameProcessingInterval = 2 // Process every 2nd frame
+    private let targetFrameRate: Int32 = 15 // Enough to catch a blink
+    private var lastProcessedFrameTime = CMTime.invalid
     
     // Eye Aspect Ratio (EAR) threshold - use cached value instead of direct access
     private var earThreshold: Double {
@@ -138,7 +139,7 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
             
             // Start the session if it's not running
             if let session = self.captureSession, !session.isRunning {
-                session.startRunning()
+                self.startSession(session)
                 
                 DispatchQueue.main.async {
                     self.isActive = true
@@ -272,14 +273,50 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
         self.captureSession = session
     }
     
+    private func startSession(_ session: AVCaptureSession) {
+        session.startRunning()
+        
+        // Starting the session can reset the frame rate, so limit it afterward
+        for case let input as AVCaptureDeviceInput in session.inputs {
+            limitFrameRate(of: input.device)
+        }
+    }
+    
+    /// Ask the camera for only as many frames as we process, or as close as it can get
+    private func limitFrameRate(of device: AVCaptureDevice) {
+        let target = CMTime(value: 1, timescale: targetFrameRate)
+        
+        // Setting a duration outside the supported ranges crashes, so stay within them
+        let durations = device.activeFormat.videoSupportedFrameRateRanges
+            .filter { $0.minFrameDuration <= target }
+            .map { CMTimeMinimum(target, $0.maxFrameDuration) }
+        guard let duration = durations.max() else { return }
+        
+        do {
+            try device.lockForConfiguration()
+            device.activeVideoMinFrameDuration = duration
+            device.activeVideoMaxFrameDuration = duration
+            device.unlockForConfiguration()
+            print("Limited camera to \(1 / duration.seconds) frames per second")
+        } catch {
+            print("Failed to limit camera frame rate: \(error.localizedDescription)")
+        }
+    }
+    
     // MARK: - AVCaptureVideoDataOutputSampleBufferDelegate
     
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        // Skip frames for performance
-        frameCounter += 1
-        if frameCounter % frameProcessingInterval != 0 {
-            return
+        // Skip extra frames from cameras that cannot run at the target rate
+        let frameTime = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+        if lastProcessedFrameTime.isValid {
+            let elapsed = (frameTime - lastProcessedFrameTime).seconds
+            // Allow some jitter, and ignore clock changes such as a new camera
+            if elapsed >= 0 && elapsed < 0.9 / Double(targetFrameRate) {
+                return
+            }
         }
+        lastProcessedFrameTime = frameTime
+        frameCounter += 1
         
         // Convert sample buffer to pixel buffer
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else {
@@ -528,7 +565,7 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
                     let input = try AVCaptureDeviceInput(device: newDevice)
                     if let session = self.captureSession, session.canAddInput(input) {
                         session.addInput(input)
-                        session.startRunning()
+                        self.startSession(session)
                         print("Successfully switched camera")
                     } else {
                         print("Failed to add new camera input")
