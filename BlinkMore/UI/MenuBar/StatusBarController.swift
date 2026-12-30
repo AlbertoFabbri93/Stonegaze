@@ -9,6 +9,7 @@ import Foundation
 import AppKit
 import SwiftUI
 import Combine
+import ServiceManagement
 
 // Custom view for slider in menu using Auto Layout
 class BetterMenuSliderView: NSView {
@@ -152,7 +153,7 @@ class BetterMenuSliderView: NSView {
     }
 }
 
-class StatusBarController {
+class StatusBarController: NSObject, NSMenuDelegate {
     private var statusItem: NSStatusItem
     private var menu: NSMenu
     private var preferencesService = PreferencesService.shared
@@ -207,17 +208,16 @@ class StatusBarController {
         return image
     }()
     
-    init() {
+    override init() {
         // Create status bar item
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        menu = NSMenu()
+        super.init()
         
         // Set default icon, used until eye tracking starts
         if let button = statusItem.button {
             button.image = disabledEyeImage
         }
-        
-        // Create menu
-        menu = NSMenu()
         
         // Make menu stay visible when color well is clicked
         menu.autoenablesItems = false
@@ -311,6 +311,12 @@ class StatusBarController {
         eyeTrackingItem.state = preferencesService.eyeTrackingEnabled ? .on : .off
         eyeTrackingItem.target = self
         menu.addItem(eyeTrackingItem)
+        
+        let openAtLoginItem = NSMenuItem(title: "Open at Login", action: #selector(toggleOpenAtLogin), keyEquivalent: "")
+        openAtLoginItem.target = self
+        menu.addItem(openAtLoginItem)
+        self.openAtLoginItem = openAtLoginItem
+        menu.delegate = self // To update the item each time the menu opens
         
         // Blink Threshold slider
         let blinkThresholdItem = NSMenuItem()
@@ -440,6 +446,53 @@ class StatusBarController {
         let placeholderItem = NSMenuItem(title: "Enable Eye Tracking to see cameras", action: nil, keyEquivalent: "")
         placeholderItem.isEnabled = false
         cameraSubmenu.addItem(placeholderItem)
+    }
+    
+    // MARK: - Open at Login
+    
+    private var openAtLoginItem: NSMenuItem?
+    
+    // It can also be changed in System Settings, so ask macOS instead of saving it
+    func menuWillOpen(_ menu: NSMenu) {
+        openAtLoginItem?.state = SMAppService.mainApp.status == .enabled ? .on : .off
+    }
+    
+    @objc private func toggleOpenAtLogin() {
+        let service = SMAppService.mainApp
+        
+        do {
+            if service.status == .enabled {
+                try service.unregister()
+                return
+            }
+            
+            // macOS runs a downloaded app from a temporary place until it is moved
+            let path = Bundle.main.bundlePath
+            if path.hasPrefix("/Volumes/") || path.contains("/AppTranslocation/") {
+                showAlert("Move Stonegaze to Applications First",
+                          "macOS can only open Stonegaze at login if it is in the Applications folder. Quit it, drag it there and open it again.")
+                return
+            }
+            
+            // Turned off in System Settings, so it can only be turned on again there
+            if service.status != .requiresApproval {
+                try service.register()
+            }
+            if service.status == .requiresApproval {
+                SMAppService.openSystemSettingsLoginItems()
+            }
+        } catch {
+            print("Failed to change Open at Login: \(error)")
+            showAlert("Could Not Change Open at Login", error.localizedDescription)
+        }
+    }
+    
+    private func showAlert(_ title: String, _ text: String) {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = text
+        alert.runModal()
     }
     
     // Kept so that opening it again reuses the same window
@@ -635,6 +688,7 @@ class StatusBarController {
         
         // Subscribe to changes in the available cameras and the one in use
         service.$availableCameras
+            .combineLatest(service.$currentCameraID)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] cameras, currentID in
                 self?.updateCameraSubmenu(with: cameras, currentID: currentID)
@@ -688,7 +742,6 @@ class StatusBarController {
                     // Force immediate fade removal when eyes close
                     if self.fadeService.isFaded {
                         print("REMOVING FADE: Eyes closed")
-            .combineLatest(service.$currentCameraID)
                         self.fadeService.removeFade()
                     }
                 }
