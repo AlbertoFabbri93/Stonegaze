@@ -233,7 +233,7 @@ class StatusBarController {
         menu.addItem(helpItem)
         
         // Add a credit so this fork can be told apart from the original app
-        let forkItem = NSMenuItem(title: "Modified by AlbertoFabbri93", action: #selector(openFork), keyEquivalent: "")
+        let forkItem = NSMenuItem(title: "Created by AlbertoFabbri93", action: #selector(openFork), keyEquivalent: "")
         forkItem.target = self
         menu.addItem(forkItem)
         
