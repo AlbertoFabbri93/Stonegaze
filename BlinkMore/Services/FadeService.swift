@@ -380,7 +380,7 @@ struct FadeView: View {
             .opacity(opacity)
             .edgesIgnoringSafeArea(.all)
             .animation(.easeInOut(duration: animationDuration), value: opacity)
-            .onChange(of: opacity) { newValue in
+            .onChange(of: opacity) {
                 // If we have a completion handler, call it after animation
                 if let completion = onAnimationComplete {
                     DispatchQueue.main.asyncAfter(deadline: .now() + animationDuration + 0.05) {
