@@ -180,8 +180,8 @@ class FadeService: ObservableObject {
             }
         }
         
-        // Start the timeout timer
-        startFadeTimeoutTimer()
+        // Start the timeout timer, counting from when the screen is fully faded
+        startFadeTimeoutTimer(fadeInDuration: fadeDuration)
         
         // Log the action
         print("Applying fade with color \(fadeColor) and duration \(fadeDuration)")
@@ -335,16 +335,16 @@ class FadeService: ObservableObject {
     
     // MARK: - Fade Timeout Handling
     
-    private func startFadeTimeoutTimer() {
+    private func startFadeTimeoutTimer(fadeInDuration: Double) {
         // Cancel any existing timer first
         cancelFadeTimeoutTimer()
         
         // Create new timer
-        fadeTimeoutTimer = Timer.scheduledTimer(withTimeInterval: fadeTimeoutInterval, repeats: false) { [weak self] _ in
+        fadeTimeoutTimer = Timer.scheduledTimer(withTimeInterval: fadeInDuration + fadeTimeoutInterval, repeats: false) { [weak self] _ in
             self?.handleFadeTimeout()
         }
         
-        print("Started fade timeout timer (\(fadeTimeoutInterval)s)")
+        print("Started fade timeout timer (\(fadeInDuration)s fade-in + \(fadeTimeoutInterval)s)")
     }
     
     private func cancelFadeTimeoutTimer() {
@@ -356,7 +356,7 @@ class FadeService: ObservableObject {
     }
     
     private func handleFadeTimeout() {
-        print("Fade timeout reached after \(fadeTimeoutInterval)s - disabling eye tracking")
+        print("Fade timeout reached \(fadeTimeoutInterval)s after full fade - disabling eye tracking")
         
         // Remove fade
         removeFade()

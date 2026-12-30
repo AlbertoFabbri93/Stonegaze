@@ -42,7 +42,7 @@ enum Constants {
     static let fadeOutDuration: Double = 0.05 // Instant fade out (50ms)
     
     // Timeout constants
-    static let fadeTimeoutDuration: Double = 6.0 // Auto-disable eye tracking after 6 seconds of continuous fade
+    static let fadeTimeoutDuration: Double = 6.0 // Auto-disable eye tracking after 6 seconds of full fade
     
     // URLs
     static let forkURL = URL(string: "https://github.com/AlbertoFabbri93/BlinkMore")!
