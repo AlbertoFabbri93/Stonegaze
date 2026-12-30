@@ -442,37 +442,35 @@ class StatusBarController {
         cameraSubmenu.addItem(placeholderItem)
     }
     
+    // Kept so that opening it again reuses the same window
+    private var howItWorksWindow: NSWindow?
+    
     @objc private func showHowItWorks() {
-        // Create a panel-style window
-        let window = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 700, height: 500),
-            styleMask: [.titled, .closable, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
+        let window = howItWorksWindow ?? makeHowItWorksWindow()
+        howItWorksWindow = window
         
-        window.title = "How Stonegaze Works"
-        window.isFloatingPanel = true
-        window.becomesKeyOnlyIfNeeded = true
-        window.level = NSWindow.Level.floating
-        
-        // Position window at top center of screen
-        if let screenFrame = NSScreen.main?.visibleFrame {
-            let windowWidth = window.frame.width
-            let xPosition = screenFrame.origin.x + (screenFrame.width - windowWidth) / 2
-            let yPosition = screenFrame.origin.y + screenFrame.height - 10 // 10px from top of screen
-            window.setFrameTopLeftPoint(NSPoint(x: xPosition, y: yPosition))
-        } else {
+        if !window.isVisible {
             window.center()
         }
         
-        // Create the content
-        let contentView = NSHostingView(rootView: HowItWorksView())
-        window.contentView = contentView
-        
-        // Show the window
-        window.makeKeyAndOrderFront(nil as AnyObject?)
         NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+    
+    private func makeHowItWorksWindow() -> NSWindow {
+        let view = HowItWorksView(
+            openEyeImage: openEyeImage,
+            closedEyeImage: closedEyeImage,
+            disabledEyeImage: disabledEyeImage
+        )
+        let controller = NSHostingController(rootView: view)
+        let window = NSWindow(contentViewController: controller)
+        window.title = "How Stonegaze Works"
+        window.styleMask = [.titled, .closable]
+        window.setContentSize(controller.view.fittingSize) // Needed to center it before it is shown
+        window.isReleasedWhenClosed = false
+        window.collectionBehavior = .moveToActiveSpace // Open where the user is
+        return window
     }
     
     @objc private func toggleEyeTracking(_ sender: NSMenuItem) {
@@ -847,79 +845,6 @@ class StatusBarController {
 }
 
 // SwiftUI view for the help content
-struct HowItWorksView: View {
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Stonegaze is an open source macOS menu bar application that helps reduce eye strain by fading your screen when you stare at it for too long without blinking. Using automated eye-tracking and customized settings to encourage you to blink more.")
-                    .font(.system(size: 14, weight: .semibold))
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                
-                Text("Requirements:")
-                    .fontWeight(.medium)
-                    .padding(.top, 8)
-                    .multilineTextAlignment(.leading)
-                
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .top) {
-                        Text("•")
-                        Text("macOS 14 (Sonoma) or later")
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    
-                    HStack(alignment: .top) {
-                        Text("•")
-                        Text("Uses Mac's built-in front facing camera")
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                
-                Text("Privacy:")
-                    .fontWeight(.medium)
-                    .padding(.top, 8)
-                    .multilineTextAlignment(.leading)
-                
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .top) {
-                        Text("•")
-                        Text("Everything happens right on your Mac—no data leaves your device or sticks around after you close the app. No accounts or personal information needed.")
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                
-                Text("Tips for Best Experience:")
-                    .fontWeight(.medium)
-                    .padding(.top, 8)
-                    .multilineTextAlignment(.leading)
-                
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .top) {
-                        Text("•")
-                        Text("Make sure your Mac's camera has a clear view of your eyes (heads-up: glasses at certain angles may have reflections that obstruct camera view).")
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    
-                    HStack(alignment: .top) {
-                        Text("•")
-                        Text("Consider the angle of your camera. Blink detection may not work at extreme angles, like laying in bed with Mac on your lap.")
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    
-                    HStack(alignment: .top) {
-                        Text("•")
-                        Text("Stonegaze is perfect for text-heavy tasks like reading––just know it uses a good chunk of your Mac's power.")
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-
-                Spacer()
-            }
-            .padding()
-        }
-        .frame(minWidth: 300, maxWidth: .infinity, minHeight: 400, maxHeight: .infinity)
-    }
-}
 
 // Add this extension to NSColor to check for similar colors (since exact matches might not work)
 extension NSColor {
