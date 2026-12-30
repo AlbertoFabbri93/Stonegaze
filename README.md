@@ -19,7 +19,7 @@ xcode-select --install   # only if the tools are missing
 open build/Stonegaze.app
 ```
 
-Successful runs of the [Build workflow](https://github.com/AlbertoFabbri93/BlinkMore/actions/workflows/build.yml) also have a `Stonegaze.zip` to download, for Apple silicon Macs. It is not signed with an Apple developer certificate, so macOS may block it until you allow it in System Settings.
+Successful runs of the [Build workflow](https://github.com/AlbertoFabbri93/Stonegaze/actions/workflows/build.yml) also have a `Stonegaze.zip` to download, for Apple silicon Macs. It is not signed with an Apple developer certificate, so macOS may block it until you allow it in System Settings.
 
 ## Menu bar icon
 
