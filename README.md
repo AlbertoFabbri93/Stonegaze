@@ -21,8 +21,6 @@ open build/Stonegaze.app
 
 Successful runs of the [Build workflow](https://github.com/AlbertoFabbri93/BlinkMore/actions/workflows/build.yml) also have a `Stonegaze.zip` to download, for Apple silicon Macs. It is not signed with an Apple developer certificate, so macOS may block it until you allow it in System Settings.
 
-The `BlinkMoreFree` disk images in this repository contain the original app, not Stonegaze.
-
 ## Menu bar icon
 
 - **Open eye:** tracking is on and your eyes are open.
