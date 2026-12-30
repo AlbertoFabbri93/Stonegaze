@@ -1,8 +1,6 @@
-<p align="center">
-  <img src="BlinkMore/AppIcon.svg" width="128" alt="Stonegaze app icon">
-</p>
+# Stonegaze
 
-<h1 align="center">Stonegaze</h1>
+<img src="BlinkMore/AppIcon.svg" width="140" align="right" alt="Stonegaze app icon">
 
 Stonegaze is an open source macOS menu bar app that helps reduce eye strain. It watches your eyes with the camera and fades the screen when you stare at it for too long without blinking. Blink, and the screen comes back.
 
