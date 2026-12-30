@@ -1,15 +1,17 @@
 #!/bin/bash
-# Builds a local development copy of BlinkMore using only the Xcode command
-# line tools (no Xcode needed). Output: build/BlinkMoreDev.app
+# Builds Stonegaze using only the Xcode command line tools (no Xcode needed).
+# Output: build/Stonegaze.app
 #
-# The name and bundle ID differ from the released app, so both can be installed
-# at once without sharing settings or camera permission.
+# The name and bundle ID differ from BlinkMore, the app this is based on, so
+# both can be installed at once without sharing settings or camera permission.
+# The source folder keeps its original name to make upstream changes easy to
+# merge.
 #
 # Usage: ./build.sh
 set -euo pipefail
 
-APP_NAME="BlinkMoreDev"
-BUNDLE_ID="local.blinkmore.dev"
+APP_NAME="Stonegaze"
+BUNDLE_ID="io.github.albertofabbri93.stonegaze"
 MIN_MACOS="14.0"
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"

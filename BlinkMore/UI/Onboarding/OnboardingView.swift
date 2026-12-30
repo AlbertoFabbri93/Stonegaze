@@ -23,10 +23,10 @@ struct OnboardingView: View {
                 .frame(width: 80, height: 80)
                 .foregroundColor(.blue)
             
-            Text("Welcome to BlinkMore")
+            Text("Welcome to Stonegaze")
                 .font(.system(size: 24, weight: .bold))
             
-            Text("BlinkMore helps reduce eye strain by detecting when you're not blinking enough and gently fading the screen as a reminder.")
+            Text("Stonegaze helps reduce eye strain by detecting when you're not blinking enough and gently fading the screen as a reminder.")
                 .font(.body)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 40)
@@ -99,7 +99,7 @@ class OnboardingWindowController {
         guard let window = onboardingWindow else { return }
         
         window.center()
-        window.title = "Welcome to BlinkMore"
+        window.title = "Welcome to Stonegaze"
         
         let binding = Binding<Bool>(
             get: { self.isPresented },

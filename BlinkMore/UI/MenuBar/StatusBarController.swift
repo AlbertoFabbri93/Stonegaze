@@ -479,7 +479,7 @@ class StatusBarController {
             defer: false
         )
         
-        window.title = "How BlinkMore Works"
+        window.title = "How Stonegaze Works"
         window.isFloatingPanel = true
         window.becomesKeyOnlyIfNeeded = true
         window.level = NSWindow.Level.floating
@@ -803,7 +803,7 @@ struct HowItWorksView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("BlinkMoreFree is an open source macOS menu bar application that helps reduce eye strain by fading your screen when you stare at it for too long without blinking. Using automated eye-tracking and customized settings to encourage you to blink more.")
+                Text("Stonegaze is an open source macOS menu bar application that helps reduce eye strain by fading your screen when you stare at it for too long without blinking. Using automated eye-tracking and customized settings to encourage you to blink more.")
                     .font(.system(size: 14, weight: .semibold))
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
@@ -860,7 +860,7 @@ struct HowItWorksView: View {
                     
                     HStack(alignment: .top) {
                         Text("•")
-                        Text("BlinkMoreFree is perfect for text-heavy tasks like reading––just know it uses a good chunk of your Mac's power.")
+                        Text("Stonegaze is perfect for text-heavy tasks like reading––just know it uses a good chunk of your Mac's power.")
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }

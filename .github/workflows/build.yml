@@ -23,10 +23,10 @@ jobs:
 
       # Zip with ditto so the app keeps its executable permission.
       - name: Zip the app
-        run: ditto -c -k --keepParent build/BlinkMoreDev.app BlinkMoreDev.zip
+        run: ditto -c -k --keepParent build/Stonegaze.app Stonegaze.zip
 
       - uses: actions/upload-artifact@v7
         with:
-          path: BlinkMoreDev.zip
+          path: Stonegaze.zip
           archive: false
           if-no-files-found: error
