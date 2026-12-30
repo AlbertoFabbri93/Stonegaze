@@ -15,10 +15,12 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
     @Published var isEyeOpen: Bool = false
     @Published var isActive: Bool = false
     @Published var availableCameras: [(id: String, name: String)] = []
+    @Published var currentCameraID: String? // The camera in use, which may not be the selected one
     
     // Cached preference values
     private var cachedEARSensitivity: Double = Constants.defaultEARSensitivity
     private var cancellables = Set<AnyCancellable>()
+    private var connectionCancellables = Set<AnyCancellable>()
     
     // Camera capture components
     private var captureSession: AVCaptureSession?
@@ -42,6 +44,7 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
     // State tracking properties to prevent race conditions
     private var isCleaningUp = false
     private var isStoppingTracking = false
+    private var wantsCamera = false // Only used on the session queue
     private var trackingStopTime: Date?
     
     // Reference to preferences service
@@ -56,61 +59,20 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
         
         // Discover available cameras
         discoverAvailableCameras()
+        observeCameraConnections()
     }
     
     deinit {
-        print("EyeTrackingService being deinitialized")
-        
-        // Clean up cancellables
-        cancellables.removeAll()
-        
-        // Avoid potential deadlock by checking thread and using appropriate approach
-        if Thread.isMainThread {
-            // Only clean up if not already cleaning up
-            if !isCleaningUp {
-                isCleaningUp = true
-                self.cleanupResources() 
-            }
-        } else {
-            // Never use sync in deinit - use async instead
-            isCleaningUp = true
-            DispatchQueue.main.async {
-                self.cleanupResources()
-            }
-        }
-        
-        print("EyeTrackingService deinit complete")
-    }
-    
-    private func cleanupResources() {
-        // Track cleanup start time for logging
-        let startTime = Date()
-        print("Starting camera resource cleanup")
-        
-        // Stop tracking first if needed
-        if let session = captureSession, session.isRunning {
-            // Try to stop on the session's queue for thread safety
-            captureSessionQueue.sync {
-                session.stopRunning()
-            }
-            print("Stopped running capture session")
-        }
-        
-        // Explicitly set sample buffer delegate to nil
+        // The last reference can go away on any queue, so clean up without using self
         videoDataOutput?.setSampleBufferDelegate(nil, queue: nil)
-        
-        // Force device unlocking in case it was locked for configuration
-        if let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front),
-           (try? device.lockForConfiguration()) != nil {
-            device.unlockForConfiguration()
-            print("Unlocked camera device configuration")
+        if let session = captureSession {
+            captureSessionQueue.async {
+                if session.isRunning {
+                    session.stopRunning()
+                }
+            }
         }
-        
-        // Release references
-        videoDataOutput = nil
-        captureSession = nil
-        
-        print("Camera resources cleaned up - took \(Date().timeIntervalSince(startTime)) seconds")
+        print("EyeTrackingService deinit complete")
     }
     
     // MARK: - Setup and Configuration
@@ -129,24 +91,18 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
         setupPreferenceListeners()
         
         // Start the camera capture session on a background queue
+        let selectedID = preferencesService.selectedCameraID
         captureSessionQueue.async { [weak self] in
             guard let self = self else { return }
+            
+            self.wantsCamera = true
             
             // Setup camera if not already configured
             if self.captureSession == nil {
                 self.setupCameraCapture()
             }
             
-            // Start the session if it's not running
-            if let session = self.captureSession, !session.isRunning {
-                self.startSession(session)
-                
-                DispatchQueue.main.async {
-                    self.isActive = true
-                }
-                
-                print("Eye tracking started")
-            }
+            self.updateCamera(selectedID: selectedID)
         }
     }
     
@@ -166,6 +122,8 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
         // Stop the capture session on the session queue
         captureSessionQueue.async { [weak self] in
             guard let self = self else { return }
+            
+            self.wantsCamera = false
             
             if let session = self.captureSession, session.isRunning {
                 session.stopRunning()
@@ -203,6 +161,8 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
             
             // Force stop on session queue
             captureSessionQueue.sync {
+                self.wantsCamera = false
+                
                 if let session = self.captureSession, session.isRunning {
                     session.stopRunning()
                     Thread.sleep(forTimeInterval: 0.1) // Brief pause for cleanup
@@ -222,26 +182,6 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
         let session = AVCaptureSession()
         session.sessionPreset = .medium // Lower resolution for better performance
         
-        // Get the selected camera device
-        guard let device = getSelectedCameraDevice() else {
-            print("Failed to access selected camera")
-            return
-        }
-        
-        // Create input
-        do {
-            let input = try AVCaptureDeviceInput(device: device)
-            if session.canAddInput(input) {
-                session.addInput(input)
-            } else {
-                print("Failed to add camera input")
-                return
-            }
-        } catch {
-            print("Failed to create camera input: \(error.localizedDescription)")
-            return
-        }
-        
         // Create and configure video output
         let videoOutput = AVCaptureVideoDataOutput()
         videoOutput.setSampleBufferDelegate(self, queue: videoDataOutputQueue)
@@ -250,20 +190,6 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
         
         if session.canAddOutput(videoOutput) {
             session.addOutput(videoOutput)
-            
-            // Get the connection and set video orientation
-            if let connection = videoOutput.connection(with: .video) {
-                // Handle both newer macOS 14+ and older versions
-                if #available(macOS 14.0, *) {
-                    // For macOS 14.0 and newer, use videoRotationAngle
-                    connection.videoRotationAngle = 0 // 0 degrees = portrait
-                } else {
-                    // For older versions, use the deprecated videoOrientation
-                    connection.videoOrientation = .portrait
-                }
-                connection.isEnabled = true
-            }
-            
             self.videoDataOutput = videoOutput
         } else {
             print("Failed to add video output")
@@ -488,15 +414,17 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
     
     // MARK: - Camera Discovery and Selection
     
-    /// Discover all available cameras on the system
-    private func discoverAvailableCameras() {
-        let discoverySession = AVCaptureDevice.DiscoverySession(
+    private static func connectedCameras() -> [AVCaptureDevice] {
+        AVCaptureDevice.DiscoverySession(
             deviceTypes: [.builtInWideAngleCamera, .external],
             mediaType: .video,
             position: .unspecified
-        )
-        
-        let cameras = discoverySession.devices.map { device in
+        ).devices.filter { $0.isConnected }
+    }
+    
+    /// Discover all available cameras on the system
+    private func discoverAvailableCameras() {
+        let cameras = Self.connectedCameras().map { device in
             (id: device.uniqueID, name: device.localizedName)
         }
         
@@ -506,74 +434,96 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
         }
     }
     
-    /// Get the currently selected camera device, falling back to the default front camera
-    private func getSelectedCameraDevice() -> AVCaptureDevice? {
-        // Check if user has selected a specific camera
-        if let selectedID = preferencesService.selectedCameraID {
-            // Try to find the selected camera
-            if let device = AVCaptureDevice(uniqueID: selectedID) {
-                print("Using selected camera: \(device.localizedName)")
-                return device
-            } else {
-                print("Selected camera not found, falling back to default")
-            }
+    private func observeCameraConnections() {
+        for name in [Notification.Name.AVCaptureDeviceWasConnected, .AVCaptureDeviceWasDisconnected] {
+            NotificationCenter.default.publisher(for: name)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    self?.discoverAvailableCameras()
+                    self?.refreshCamera()
+                }
+                .store(in: &connectionCancellables)
         }
-        
-        // Fall back to default front camera
-        let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)
-        if let device = device {
-            print("Using default front camera: \(device.localizedName)")
-            // Save this as the default selection
-            DispatchQueue.main.async {
-                self.preferencesService.selectedCameraID = device.uniqueID
-            }
-        }
-        return device
     }
     
-    /// Switch to a different camera while tracking is active
-    func switchCamera(to cameraID: String) {
-        guard let newDevice = AVCaptureDevice(uniqueID: cameraID) else {
-            print("Failed to find camera with ID: \(cameraID)")
+    /// Check whether another camera should be used, and switch to it if so
+    private func refreshCamera() {
+        let selectedID = preferencesService.selectedCameraID
+        captureSessionQueue.async { [weak self] in
+            self?.updateCamera(selectedID: selectedID)
+        }
+    }
+    
+    /// The selected camera if it is connected. Otherwise keep the current one, or
+    /// prefer the built-in one. A suspended camera, as with a closed lid, comes last.
+    private func chooseCamera(selectedID: String?, current: AVCaptureDevice?) -> AVCaptureDevice? {
+        let cameras = Self.connectedCameras()
+        if let selected = cameras.first(where: { $0.uniqueID == selectedID }) {
+            return selected
+        }
+        if let current = cameras.first(where: { $0.uniqueID == current?.uniqueID }) {
+            return current
+        }
+        let working = cameras.filter { !$0.isSuspended }
+        return working.first(where: { $0.deviceType == .builtInWideAngleCamera }) ?? working.first ?? cameras.first
+    }
+    
+    /// Run the session with the right camera, if there is one. Call on the session queue.
+    private func updateCamera(selectedID: String?) {
+        guard wantsCamera, let session = captureSession else { return }
+        
+        let current = session.inputs.compactMap { ($0 as? AVCaptureDeviceInput)?.device }.first
+        let camera = chooseCamera(selectedID: selectedID, current: current)
+        if let camera, camera.uniqueID == current?.uniqueID, session.isRunning {
             return
         }
         
-        print("Switching to camera: \(newDevice.localizedName)")
+        if session.isRunning {
+            session.stopRunning()
+        }
+        session.inputs.forEach { session.removeInput($0) }
         
-        // Save the selection
-        preferencesService.selectedCameraID = cameraID
+        // The last frame of the old camera says nothing about the eyes now. Go through
+        // the frame queue, so that a frame still being processed cannot undo this.
+        videoDataOutputQueue.async { [weak self] in
+            self?.pauseEyeTracking(reason: "Camera changed")
+        }
         
-        // If tracking is active, restart with new camera
-        if isActive {
-            captureSessionQueue.async { [weak self] in
-                guard let self = self else { return }
-                
-                // Stop current session
-                if let session = self.captureSession, session.isRunning {
-                    session.stopRunning()
-                }
-                
-                // Remove all existing inputs
-                if let session = self.captureSession {
-                    for input in session.inputs {
-                        session.removeInput(input)
-                    }
-                }
-                
-                // Add new camera input
-                do {
-                    let input = try AVCaptureDeviceInput(device: newDevice)
-                    if let session = self.captureSession, session.canAddInput(input) {
-                        session.addInput(input)
-                        self.startSession(session)
-                        print("Successfully switched camera")
-                    } else {
-                        print("Failed to add new camera input")
-                    }
-                } catch {
-                    print("Failed to create input for new camera: \(error.localizedDescription)")
-                }
-            }
+        let isRunning = camera.map { start(session, with: $0) } ?? false
+        if camera == nil {
+            print("No camera connected, waiting for one")
+        }
+        
+        DispatchQueue.main.async {
+            self.isActive = isRunning
+            self.currentCameraID = isRunning ? camera?.uniqueID : nil
         }
     }
-} 
+    
+    private func start(_ session: AVCaptureSession, with camera: AVCaptureDevice) -> Bool {
+        do {
+            let input = try AVCaptureDeviceInput(device: camera)
+            guard session.canAddInput(input) else {
+                print("Failed to add camera input")
+                return false
+            }
+            session.addInput(input)
+        } catch {
+            print("Failed to create camera input: \(error.localizedDescription)")
+            return false
+        }
+        
+        // Every new input gets a new connection
+        videoDataOutput?.connection(with: .video)?.videoRotationAngle = 0
+        
+        startSession(session)
+        print("Eye tracking started with camera: \(camera.localizedName)")
+        return true
+    }
+    
+    /// Use a different camera, now if tracking is on and otherwise from the next start
+    func switchCamera(to cameraID: String) {
+        preferencesService.selectedCameraID = cameraID
+        refreshCamera()
+    }
+}

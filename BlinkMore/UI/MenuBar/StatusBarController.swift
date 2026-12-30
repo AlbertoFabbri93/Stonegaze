@@ -633,11 +633,11 @@ class StatusBarController {
         // Cancel any existing eye tracking subscriptions first
         eyeTrackingCancelBag.removeAll()
         
-        // Subscribe to available cameras changes
+        // Subscribe to changes in the available cameras and the one in use
         service.$availableCameras
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] cameras in
-                self?.updateCameraSubmenu(with: cameras)
+            .sink { [weak self] cameras, currentID in
+                self?.updateCameraSubmenu(with: cameras, currentID: currentID)
             }
             .store(in: &eyeTrackingCancelBag)
         
@@ -688,6 +688,7 @@ class StatusBarController {
                     // Force immediate fade removal when eyes close
                     if self.fadeService.isFaded {
                         print("REMOVING FADE: Eyes closed")
+            .combineLatest(service.$currentCameraID)
                         self.fadeService.removeFade()
                     }
                 }
@@ -772,7 +773,7 @@ class StatusBarController {
     
     // MARK: - Camera Selection Methods
     
-    private func updateCameraSubmenu(with cameras: [(id: String, name: String)]) {
+    private func updateCameraSubmenu(with cameras: [(id: String, name: String)], currentID: String?) {
         // Find the camera menu item
         guard let cameraMenuItem = menu.items.first(where: { $0.title == "Select Camera" }),
               let submenu = cameraMenuItem.submenu else {
@@ -790,17 +791,14 @@ class StatusBarController {
             return
         }
         
-        // Get current selected camera ID
-        let selectedCameraID = preferencesService.selectedCameraID
-        
         // Add menu items for each camera
         for camera in cameras {
             let cameraItem = NSMenuItem(title: camera.name, action: #selector(cameraMenuItemSelected(_:)), keyEquivalent: "")
             cameraItem.target = self
             cameraItem.representedObject = camera.id
             
-            // Check if this is the currently selected camera
-            if camera.id == selectedCameraID {
+            // Check if this is the camera in use
+            if camera.id == currentID {
                 cameraItem.state = .on
             }
             
@@ -813,10 +811,7 @@ class StatusBarController {
     @objc private func cameraMenuItemSelected(_ sender: NSMenuItem) {
         guard let cameraID = sender.representedObject as? String else { return }
         
-        // Update preferences
-        preferencesService.selectedCameraID = cameraID
-        
-        // Switch camera in eye tracking service
+        // Save the choice and switch to it
         eyeTrackingService?.switchCamera(to: cameraID)
         
         // Update menu item states
@@ -843,8 +838,6 @@ class StatusBarController {
         submenu.addItem(placeholderItem)
     }
 }
-
-// SwiftUI view for the help content
 
 // Add this extension to NSColor to check for similar colors (since exact matches might not work)
 extension NSColor {
