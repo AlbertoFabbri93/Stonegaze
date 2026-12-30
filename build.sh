@@ -7,12 +7,13 @@
 # The source folder keeps its original name to make upstream changes easy to
 # merge.
 #
-# Usage: ./build.sh
+# Usage: ./build.sh [version]   (the default version is the one in Info.plist)
 set -euo pipefail
 
 APP_NAME="Stonegaze"
 BUNDLE_ID="io.github.albertofabbri93.stonegaze"
 MIN_MACOS="14.0"
+VERSION="${1:-}"
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 SRC="$ROOT/BlinkMore"
@@ -51,6 +52,10 @@ if grep -qF '$(' "$PLIST"; then
     exit 1
 fi
 plutil -insert CFBundleIconFile -string AppIcon "$PLIST"
+if [ -n "$VERSION" ]; then
+    plutil -replace CFBundleShortVersionString -string "$VERSION" "$PLIST"
+    plutil -replace CFBundleVersion -string "$VERSION" "$PLIST"
+fi
 
 echo "Adding icons..."
 # The app icon has to be an .icns file, so render the SVG at each size it needs.

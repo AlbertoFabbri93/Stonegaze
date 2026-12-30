@@ -1,0 +1,53 @@
+name: Release
+
+# Pushing a version tag such as v1.1 creates a draft release with a disk image.
+# Test the download and edit the notes, then publish it on GitHub.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 15
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # The notes need the history since the last version
+
+      - name: Create the disk image
+        run: ./make-dmg.sh "${TAG#v}"
+
+      - name: Write the release notes
+        run: |
+          DMG="Stonegaze-${TAG#v}.dmg"
+          PREVIOUS="$(git describe --tags --abbrev=0 --match 'v*' "$TAG^" 2>/dev/null || true)"
+          {
+            echo "## Install"
+            echo
+            echo "Requires macOS 14 or later and a Mac with Apple silicon."
+            echo
+            echo "1. Download \`$DMG\` below and open it."
+            echo "2. Drag Stonegaze to the Applications folder."
+            echo "3. Open Stonegaze. macOS will block it the first time, because the app is not notarized by Apple."
+            echo "4. Go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**."
+            echo "5. Allow camera access when asked. Everything is processed on your Mac."
+            echo
+            echo "## Changes${PREVIOUS:+ since $PREVIOUS}"
+            echo
+            git log --no-merges --reverse --format='- %s' "${PREVIOUS:+$PREVIOUS..}$TAG"
+            echo
+            echo "SHA-256: \`$(shasum -a 256 "build/$DMG" | cut -d ' ' -f 1)\`"
+          } > build/notes.md
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" "build/Stonegaze-${TAG#v}.dmg" --draft --verify-tag \
+            --title "Stonegaze ${TAG#v}" --notes-file build/notes.md
