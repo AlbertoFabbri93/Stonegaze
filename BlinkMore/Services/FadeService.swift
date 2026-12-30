@@ -24,8 +24,7 @@ class FadeService: ObservableObject {
     private let fadeTimeoutInterval: TimeInterval = Constants.fadeTimeoutDuration
     
     private init() {
-        // Initialize fade windows for each screen
-        setupFadeWindows()
+        updateFadeWindows()
         
         // Listen for screen configuration changes
         NotificationCenter.default.addObserver(
@@ -35,29 +34,11 @@ class FadeService: ObservableObject {
             object: nil
         )
         
-        // Listen for system wake
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleSystemWake),
-            name: NSWorkspace.didWakeNotification,
-            object: nil
-        )
-        
-        // Listen for workspace changes (including fullscreen transitions)
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleWorkspaceChange),
-            name: NSWorkspace.activeSpaceDidChangeNotification,
-            object: nil
-        )
-        
-        // Listen for active application changes
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleAppChange),
-            name: NSWorkspace.didActivateApplicationNotification,
-            object: nil
-        )
+        // Keep the fade on top when switching spaces, full-screen apps or apps
+        for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(
+                self, selector: #selector(keepFadeOnTop), name: name, object: nil)
+        }
         
         // Listen for color changes
         preferencesService.$fadeColor
@@ -73,6 +54,7 @@ class FadeService: ObservableObject {
     
     deinit {
         NotificationCenter.default.removeObserver(self)
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
         cancellables.removeAll()
         screenChangeDebounceTimer?.invalidate()
         fadeTimeoutTimer?.invalidate()
@@ -84,58 +66,31 @@ class FadeService: ObservableObject {
         
         // Start a new debounce timer
         screenChangeDebounceTimer = Timer.scheduledTimer(withTimeInterval: screenChangeDebounceInterval, repeats: false) { [weak self] _ in
-            self?.handleScreenChangeDebounced()
+            self?.updateFadeWindows()
         }
     }
     
-    private func handleScreenChangeDebounced() {
-        // Find the main screen (with built-in camera)
-        guard let mainScreen = NSScreen.screens.first else { return }
+    /// Make sure there is one fade window for each screen, covering all of it
+    private func updateFadeWindows() {
+        let frames = NSScreen.screens.map { $0.frame }
+        guard fadeWindows.map({ $0.frame }) != frames else { return }
         
-        // Check if we need to recreate the windows
-        let needsRecreation = fadeWindows.isEmpty || 
-                             (fadeWindows.count == 1 && fadeWindows[0].screen != mainScreen)
+        fadeWindows.forEach { $0.close() }
+        fadeWindows = frames.map { makeFadeWindow(frame: $0) }
         
-        if needsRecreation {
-            // Save current fade state
-            let wasVisible = isFaded
-            
-            // Recreate the fade window for the main screen
-            fadeWindows.forEach { $0.close() }
-            fadeWindows.removeAll()
-            createFadeWindowForMainScreen()
-            
-            // Restore fade if it was active
-            if wasVisible {
-                applyFade(immediately: true)
-            }
-        } else if isFaded {
-            // Just update the existing window's frame if needed
-            if let window = fadeWindows.first, window.frame != mainScreen.frame {
-                window.setFrame(mainScreen.frame, display: true, animate: false)
-            }
+        // Restore the fade if it was active, without restarting its timeout
+        if isFaded {
+            showFade(duration: 0.1)
         }
     }
     
-    private func setupFadeWindows() {
-        createFadeWindowForMainScreen()
-    }
-    
-    private func createFadeWindowForMainScreen() {
-        // Find the main screen (typically the one with the built-in camera)
-        guard let mainScreen = NSScreen.screens.first else { return }
-        
-        let window = NSWindow(
-            contentRect: mainScreen.frame,
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false,
-            screen: mainScreen
-        )
+    private func makeFadeWindow(frame: NSRect) -> NSWindow {
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false // The array already keeps track of it
         
         // Configure the window - Set a higher level to ensure visibility
         window.level = NSWindow.Level(Int(CGWindowLevelForKey(.maximumWindow)))
-        window.collectionBehavior = [.canJoinAllSpaces, .stationary]
+        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
         window.backgroundColor = .clear
         window.isOpaque = false
         window.hasShadow = false
@@ -144,47 +99,44 @@ class FadeService: ObservableObject {
         // Create the fade view with binding to control opacity
         let fadeView = FadeView(opacity: .constant(0.0), color: preferencesService.fadeColor)
         window.contentView = NSHostingView(rootView: fadeView)
-        
-        fadeWindows.append(window)
+        window.setFrame(frame, display: false)
+        return window
     }
     
-    func applyFade(immediately: Bool = false) {
+    func applyFade() {
         // Remove guard since we want to be able to call this repeatedly while holding
+        
+        // The screens may have changed since the last fade
+        updateFadeWindows()
         
         isFaded = true
         
-        // Get color and duration from preferences
-        let fadeColor = preferencesService.fadeColor
-        let fadeDuration = immediately ? 0.1 : preferencesService.fadeSpeed
-        
-        // First ensure our window is properly positioned before showing
-        ensureFadeWindowsAreProperlyPositioned()
-        
-        fadeWindows.forEach { window in
-            // Make sure window is visible first
-            if !window.isVisible {
-                window.orderFront(nil)
-            }
-            
-            // Force window to be on top of everything
-            window.level = NSWindow.Level(Int(CGWindowLevelForKey(.maximumWindow)))
-            
-            // Update the view with new content including animation
-            if let hostingView = window.contentView as? NSHostingView<FadeView> {
-                let newView = FadeView(
-                    opacity: .constant(1.0), 
-                    color: fadeColor,
-                    animationDuration: fadeDuration
-                )
-                hostingView.rootView = newView
-            }
-        }
+        let fadeDuration = preferencesService.fadeSpeed
+        showFade(duration: fadeDuration)
         
         // Start the timeout timer, counting from when the screen is fully faded
         startFadeTimeoutTimer(fadeInDuration: fadeDuration)
         
         // Log the action
-        print("Applying fade with color \(fadeColor) and duration \(fadeDuration)")
+        print("Applying fade on \(fadeWindows.count) screen(s) with duration \(fadeDuration)")
+    }
+    
+    private func showFade(duration: Double) {
+        fadeWindows.forEach { window in
+            // Force window to be on top of everything
+            window.level = NSWindow.Level(Int(CGWindowLevelForKey(.maximumWindow)))
+            window.orderFrontRegardless()
+            
+            // Update the view with new content including animation
+            if let hostingView = window.contentView as? NSHostingView<FadeView> {
+                let newView = FadeView(
+                    opacity: .constant(1.0), 
+                    color: preferencesService.fadeColor,
+                    animationDuration: duration
+                )
+                hostingView.rootView = newView
+            }
+        }
     }
     
     func removeFade() {
@@ -256,80 +208,11 @@ class FadeService: ObservableObject {
         print("Updated fade color to \(color), animated: \(animated)")
     }
     
-    // Handle system wake events
-    @objc private func handleSystemWake() {
-        // After wake, verify windows are properly positioned
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-            // Allow time for screen to fully initialize after wake
-            self?.ensureFadeWindowsAreProperlyPositioned()
-            
-            // If we were faded before sleep, reapply fade
-            if self?.isFaded == true {
-                self?.applyFade(immediately: true)
-            }
-        }
-    }
-    
-    // Handle workspace changes (spaces, fullscreen apps)
-    @objc private func handleWorkspaceChange() {
-        // When spaces change, ensure windows remain at the right level
+    @objc private func keepFadeOnTop() {
+        // Small delay to let the switch finish
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            guard let self = self else { return }
-            
-            // Ensure proper window level and visibility
-            if self.isFaded {
-                self.fadeWindows.forEach { window in
-                    window.level = NSWindow.Level(Int(CGWindowLevelForKey(.maximumWindow)))
-                    if !window.isVisible {
-                        window.orderFront(nil)
-                    }
-                }
-            }
-        }
-    }
-    
-    // Handle app changes
-    @objc private func handleAppChange() {
-        // Small delay to allow UI to stabilize
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-            // If faded, ensure windows are still properly positioned and visible
-            if self?.isFaded == true {
-                self?.ensureFadeWindowsAreProperlyPositioned()
-            }
-        }
-    }
-    
-    // Ensure windows are properly positioned
-    private func ensureFadeWindowsAreProperlyPositioned() {
-        // Find the main screen
-        guard let mainScreen = NSScreen.screens.first else { return }
-        
-        if let window = fadeWindows.first {
-            // Update window position if needed
-            if window.frame != mainScreen.frame {
-                window.setFrame(mainScreen.frame, display: true, animate: false)
-            }
-            
-            // NOTE: We can't directly assign to screen property as it's read-only
-            // Instead, recreate the window if it's on the wrong screen
-            if window.screen != mainScreen {
-                // Only recreate if we're not in a faded state
-                if !isFaded {
-                    // Close old window
-                    window.close()
-                    fadeWindows.removeFirst()
-                    // Create new window on correct screen
-                    createFadeWindowForMainScreen()
-                }
-            }
-            
-            // If faded, ensure window is visible and at the right level
-            if isFaded {
-                window.level = NSWindow.Level(Int(CGWindowLevelForKey(.maximumWindow)))
-                if !window.isVisible {
-                    window.orderFront(nil)
-                }
-            }
+            guard let self = self, self.isFaded else { return }
+            self.fadeWindows.forEach { $0.orderFrontRegardless() }
         }
     }
     
