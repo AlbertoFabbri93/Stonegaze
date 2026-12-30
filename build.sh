@@ -1,0 +1,76 @@
+#!/bin/bash
+# Builds a local development copy of BlinkMore using only the Xcode command
+# line tools (no Xcode needed). Output: build/BlinkMoreDev.app
+#
+# The name and bundle ID differ from the released app, so both can be installed
+# at once without sharing settings or camera permission.
+#
+# Usage: ./build.sh
+set -euo pipefail
+
+APP_NAME="BlinkMoreDev"
+BUNDLE_ID="local.blinkmore.dev"
+MIN_MACOS="14.0"
+
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+SRC="$ROOT/BlinkMore"
+ASSETS="$SRC/Assets.xcassets"
+BUILD="$ROOT/build"
+APP="$BUILD/$APP_NAME.app"
+ICONSET="$BUILD/AppIcon.iconset"
+
+rm -rf "$APP" "$ICONSET"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$ICONSET"
+
+echo "Compiling..."
+SOURCES=()
+while IFS= read -r -d '' file; do
+    SOURCES+=("$file")
+done < <(find "$SRC" -name '*.swift' -print0)
+
+swiftc -O -j4 -swift-version 5 -parse-as-library \
+    -target "$(uname -m)-apple-macos$MIN_MACOS" \
+    -module-name BlinkMore \
+    -module-cache-path "$BUILD/ModuleCache" \
+    "${SOURCES[@]}" \
+    -o "$APP/Contents/MacOS/$APP_NAME"
+
+echo "Writing Info.plist..."
+# Fill in the placeholders that Xcode would normally replace.
+PLIST="$APP/Contents/Info.plist"
+sed -e "s/\$(DEVELOPMENT_LANGUAGE)/en/" \
+    -e "s/\$(EXECUTABLE_NAME)/$APP_NAME/" \
+    -e "s/\$(PRODUCT_BUNDLE_IDENTIFIER)/$BUNDLE_ID/" \
+    -e "s/\$(PRODUCT_NAME)/$APP_NAME/" \
+    -e "s/\$(PRODUCT_BUNDLE_PACKAGE_TYPE)/APPL/" \
+    -e "s/\$(MACOSX_DEPLOYMENT_TARGET)/$MIN_MACOS/" \
+    "$SRC/Info.plist" > "$PLIST"
+if grep -qF '$(' "$PLIST"; then
+    echo "error: Info.plist has a placeholder that build.sh does not fill in" >&2
+    exit 1
+fi
+plutil -insert CFBundleIconFile -string AppIcon "$PLIST"
+
+echo "Adding icons..."
+# Compiling the asset catalog needs Xcode, so add the images as plain files.
+for size in 16 32 128 256 512; do
+    cp "$ASSETS/AppIcon.appiconset/icon_$size.png" \
+        "$ICONSET/icon_${size}x${size}.png"
+    cp "$ASSETS/AppIcon.appiconset/icon_$((size * 2)).png" \
+        "$ICONSET/icon_${size}x${size}@2x.png"
+done
+iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
+rm -rf "$ICONSET"
+for icon in OpenEyeIcon ClosedEyeIcon; do
+    cp "$ASSETS/$icon.imageset/$icon.png" "$APP/Contents/Resources/$icon.png"
+    cp "$ASSETS/$icon.imageset/$icon 1.png" "$APP/Contents/Resources/$icon@2x.png"
+done
+
+echo "Signing..."
+# Ad hoc signature: runs on this Mac only, and macOS may ask for camera access
+# again after a rebuild.
+xattr -cr "$APP"
+codesign --force --sign - --entitlements "$SRC/BlinkMore.entitlements" "$APP"
+codesign --verify --strict "$APP"
+
+echo "Built $APP"
