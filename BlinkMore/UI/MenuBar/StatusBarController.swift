@@ -207,16 +207,10 @@ class StatusBarController {
         helpItem.target = self
         menu.addItem(helpItem)
         
-        // Add credit menu item at the bottom
-        let creditItem = NSMenuItem(title: "", action: #selector(openGitHub), keyEquivalent: "")
-        let creditAttributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .regular),
-            .foregroundColor: NSColor.labelColor
-        ]
-        let creditAttributedTitle = NSAttributedString(string: "Made with ❤️ by oxremy", attributes: creditAttributes)
-        creditItem.attributedTitle = creditAttributedTitle
-        creditItem.target = self
-        menu.addItem(creditItem)
+        // Add a credit so this fork can be told apart from the original app
+        let forkItem = NSMenuItem(title: "Modified by AlbertoFabbri93", action: #selector(openFork), keyEquivalent: "")
+        forkItem.target = self
+        menu.addItem(forkItem)
         
         // Add Quit button
         let quitItem = NSMenuItem(title: "Quit", action: #selector(quitApplication), keyEquivalent: "q")
@@ -641,8 +635,8 @@ class StatusBarController {
         NSApplication.shared.terminate(self)
     }
     
-    @objc private func openGitHub() {
-        NSWorkspace.shared.open(Constants.authorURL)
+    @objc private func openFork() {
+        NSWorkspace.shared.open(Constants.forkURL)
     }
     
     // Add a new method to update menu item states when color changes externally
